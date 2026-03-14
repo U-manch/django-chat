@@ -1,0 +1,127 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="room-list-page">
+  <h2>💬 Chats</h2>
+  <p>Pick a room or create a new one</p>
+
+  <!-- CREATE ROOM FORM -->
+  <form method="post" action="{% url 'create_room' %}"
+        style="display:flex; gap:10px; margin-bottom:28px;"
+        onsubmit="return validateRoom()">
+    {% csrf_token %}
+    <div style="flex:1; position:relative;">
+      <input
+        type="text"
+        name="name"
+        id="room-name-input"
+        placeholder="New room name... (min 3 chars)"
+        minlength="3"
+        maxlength="50"
+        autocomplete="off"
+        style="width:100%; padding:11px 16px; padding-right:48px;
+               border-radius:24px; border:1px solid var(--border);
+               background:var(--bg-input); color:var(--text-primary);
+               font-size:0.9rem; font-family:'DM Sans',sans-serif; outline:none;"
+        oninput="updateCounter()"
+        required
+      />
+      <span id="char-counter"
+            style="position:absolute; right:14px; top:50%;
+                   transform:translateY(-50%); font-size:0.72rem;
+                   color:var(--text-muted); font-family:'Space Mono',monospace;">
+        0/50
+      </span>
+    </div>
+    <button type="submit" class="join-btn" style="padding:11px 20px;">
+      + Create
+    </button>
+  </form>
+
+  <!-- ERROR MESSAGE -->
+  {% if error %}
+    <div style="color:var(--danger); font-size:0.85rem;
+                margin-bottom:16px; padding:10px 14px;
+                background:rgba(224,85,85,0.1);
+                border-radius:8px; border:1px solid rgba(224,85,85,0.2);">
+      ⚠ {{ error }}
+    </div>
+  {% endif %}
+
+  <!-- ROOMS LIST -->
+  {% for item in room_data %}
+  <div class="room-card">
+    <div class="room-card-left">
+      <div class="room-card-icon">#</div>
+      <div>
+        <div class="room-card-name">
+          {{ item.room.name }}
+          {% if item.unread > 0 %}
+            <span class="badge">{{ item.unread }}</span>
+          {% endif %}
+        </div>
+        <div class="room-card-meta">
+          {% if item.room.created_by %}
+            by {{ item.room.created_by.username }}
+          {% else %}
+            General room
+          {% endif %}
+        </div>
+      </div>
+    </div>
+
+    <div style="display:flex; align-items:center; gap:8px;">
+      <a href="{% url 'room' item.room.slug %}">
+        <button class="join-btn">Join</button>
+      </a>
+
+      <!-- 🗑️ Only show to creator -->
+      {% if item.room.created_by == request.user %}
+        <form method="post"
+              action="{% url 'delete_room' item.room.slug %}"
+              onsubmit="return confirmDelete('{{ item.room.name }}')">
+          {% csrf_token %}
+          <button type="submit"
+                  style="padding:8px 12px; background:transparent;
+                         border:1px solid var(--danger); color:var(--danger);
+                         border-radius:20px; cursor:pointer; font-size:0.82rem;
+                         font-family:'DM Sans',sans-serif; transition:all 0.2s;"
+                  onmouseover="this.style.background='var(--danger)';this.style.color='#fff'"
+                  onmouseout="this.style.background='transparent';this.style.color='var(--danger)'">
+            🗑️ Delete
+          </button>
+        </form>
+      {% endif %}
+    </div>
+  </div>
+{% empty %}
+  <p style="color:var(--text-muted)">
+    No rooms yet — create your first one above! 👆
+  </p>
+{% endfor %}
+</div>
+
+<script>
+  function updateCounter() {
+    const input = document.getElementById('room-name-input');
+    const counter = document.getElementById('char-counter');
+    const len = input.value.length;
+    counter.textContent = `${len}/50`;
+    counter.style.color = len < 3 ? 'var(--danger)' : 'var(--text-muted)';
+  }
+
+  function validateRoom() {
+    const input = document.getElementById('room-name-input');
+    if (input.value.trim().length < 3) {
+      input.style.borderColor = 'var(--danger)';
+      input.focus();
+      return false;
+    }
+    return true;
+  }
+
+  setInterval(() => location.reload(), 8000);
+  function confirmDelete(roomName) {
+    return confirm(`⚠️ Delete "${roomName}"?\n\nThis will permanently delete the room and ALL messages. This cannot be undone!`);
+  }
+</script>
+{% endblock %}

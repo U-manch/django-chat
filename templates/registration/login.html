@@ -1,0 +1,24 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="auth-wrap">
+  <div class="auth-card">
+    <h2>Welcome back</h2>
+    <p>Login to continue chatting</p>
+    <form method="post">
+      {% csrf_token %}
+      {% for field in form %}
+        <div>
+          {% for error in field.errors %}
+            <div class="field-error">⚠ {{ error }}</div>
+          {% endfor %}
+          {{ field }}
+        </div>
+      {% endfor %}
+      <button type="submit" class="auth-submit">Login</button>
+    </form>
+    <div class="auth-footer">
+      No account? <a href="/register/">Register</a>
+    </div>
+  </div>
+</div>
+{% endblock %}

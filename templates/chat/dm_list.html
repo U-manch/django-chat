@@ -1,0 +1,58 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="room-list-page" style="max-width:640px;">
+  <h2>💬 Direct Messages</h2>
+  <p>Your private conversations</p>
+
+  {% for conv in dm_conversations %}
+    <a href="{% url 'dm' conv.user.username %}" style="text-decoration:none;">
+      <div class="room-card" style="gap:12px;">
+        <div class="room-card-left">
+          <!-- Avatar -->
+          {% if conv.profile.avatar %}
+            <img src="{{ conv.profile.avatar.url }}"
+                 style="width:44px; height:44px; border-radius:50%;
+                        object-fit:cover; border:2px solid var(--green-dark);
+                        flex-shrink:0;" />
+          {% else %}
+            <div style="width:44px; height:44px; border-radius:50%;
+                        background:var(--green-dark); display:flex;
+                        align-items:center; justify-content:center;
+                        font-size:1.1rem; font-weight:700; color:#fff;
+                        flex-shrink:0;">
+              {{ conv.user.username|slice:":1"|upper }}
+            </div>
+          {% endif %}
+
+          <div>
+            <div class="room-card-name">
+              {{ conv.user.username }}
+              {% if conv.unread > 0 %}
+                <span class="badge">{{ conv.unread }}</span>
+              {% endif %}
+            </div>
+            <div class="room-card-meta">
+              {% if conv.last_msg %}
+                {% if conv.last_msg.sender == request.user %}You: {% endif %}
+                {{ conv.last_msg.content|truncatechars:40 }}
+              {% endif %}
+            </div>
+          </div>
+        </div>
+
+        <div style="font-size:0.72rem; color:var(--text-muted);
+                    font-family:'Space Mono',monospace;">
+          {% if conv.last_msg %}
+            {{ conv.last_msg.timestamp|date:"H:i" }}
+          {% endif %}
+        </div>
+      </div>
+    </a>
+  {% empty %}
+    <div style="text-align:center; padding:60px; color:var(--text-muted);">
+      <div style="font-size:2.5rem; margin-bottom:12px;">💬</div>
+      <div>No DMs yet — click someone's name to start a conversation!</div>
+    </div>
+  {% endfor %}
+</div>
+{% endblock %}

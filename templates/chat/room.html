@@ -1,0 +1,373 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="chat-layout">
+
+  <!-- ── Sidebar ─────────────────────────────────────────── -->
+  <aside>
+    <div class="sidebar-section">
+      <div class="sidebar-label">Rooms</div>
+      <ul>
+        {% for item in room_data %}
+          <li>
+            <a href="{% url 'room' item.room.slug %}"
+               {% if item.room == current_room %}class="active"{% endif %}>
+              <span class="room-hash">#</span>
+              {{ item.room.name }}
+              {% if item.unread > 0 %}
+                <span class="badge">{{ item.unread }}</span>
+              {% endif %}
+            </a>
+          </li>
+        {% endfor %}
+      </ul>
+    </div>
+
+    <div class="sidebar-divider"></div>
+
+    <div class="sidebar-section" style="flex:1; overflow-y:auto;">
+      <div class="sidebar-label">
+        Online <span id="online-count" style="color:var(--green-bright)">0</span>
+      </div>
+      <ul id="online-list"></ul>
+    </div>
+  </aside>
+
+  <!-- ── Main ────────────────────────────────── -->
+  <main>
+
+    <!-- Room Header -->
+    <div class="room-header">
+      <div class="room-avatar">#</div>
+      <div class="room-header-info">
+        <h3>{{ current_room.name }}</h3>
+        <span id="header-online">0 online</span>
+      </div>
+      {% if current_room.created_by == request.user %}
+        <form method="post"
+              action="{% url 'delete_room' current_room.slug %}"
+              style="margin-left:auto;"
+              onsubmit="return confirmDelete('{{ current_room.name }}')">
+          {% csrf_token %}
+          <button type="submit"
+                  style="padding:7px 14px; background:transparent;
+                         border:1px solid var(--danger); color:var(--danger);
+                         border-radius:16px; cursor:pointer; font-size:0.8rem;
+                         font-family:'DM Sans',sans-serif; transition:all 0.2s;"
+                  onmouseover="this.style.background='var(--danger)';this.style.color='#fff'"
+                  onmouseout="this.style.background='transparent';this.style.color='var(--danger)'">
+            🗑️ Delete Room
+          </button>
+        </form>
+      {% endif %}
+    </div>
+
+    <!-- Messages -->
+    <div id="messages"></div>
+
+    <!-- Typing indicator -->
+    <div id="typing-indicator"></div>
+
+    <!-- File preview bar -->
+    <div id="file-preview"
+         style="display:none; padding:8px 20px; background:var(--bg-card);
+                border-top:1px solid var(--border); align-items:center;
+                gap:10px; font-size:0.85rem; color:var(--text-secondary);">
+      <span id="file-preview-name"></span>
+      <span id="file-preview-size" style="color:var(--text-muted); font-size:0.75rem;"></span>
+      <button onclick="clearFile()"
+              style="margin-left:auto; background:none; border:none;
+                     color:var(--danger); cursor:pointer; font-size:1rem;">✕</button>
+    </div>
+
+    <!-- Chat Form -->
+    <form id="chat-form">
+      <label for="file-input"
+             style="cursor:pointer; padding:10px; color:var(--text-muted);
+                    font-size:1.2rem; transition:color 0.2s; flex-shrink:0;"
+             title="Attach file"
+             onmouseover="this.style.color='var(--green-bright)'"
+             onmouseout="this.style.color='var(--text-muted)'">
+        📎
+      </label>
+      <input type="file" id="file-input"
+             accept="image/*,.pdf,.doc,.docx,.txt,.zip"
+             style="display:none" />
+      <input id="msg-input" type="text"
+             placeholder="Message #{{ current_room.name }}"
+             autocomplete="off" />
+      <button type="submit" id="send-btn">
+        <svg viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg">
+          <path d="M2 21l21-9L2 3v7l15 2-15 2z"/>
+        </svg>
+      </button>
+    </form>
+
+  </main>
+</div>
+
+<script>
+  const roomSlug    = "{{ current_room.slug }}";
+  const currentUser = "{{ request.user.username }}";
+  const ws = new WebSocket(`ws://${location.hostname}:${location.port}/ws/chat/${roomSlug}/`);
+
+  const messagesEl   = document.getElementById("messages");
+  const onlineList   = document.getElementById("online-list");
+  const onlineCount  = document.getElementById("online-count");
+  const headerOnline = document.getElementById("header-online");
+  const typingEl     = document.getElementById("typing-indicator");
+  const input        = document.getElementById("msg-input");
+  const fileInput    = document.getElementById("file-input");
+  const filePreview  = document.getElementById("file-preview");
+
+  const reactionsStore = {};
+
+  // ── WebSocket ─────────────────────────────────────────────
+  ws.onopen  = () => console.log("✅ Connected!");
+  ws.onerror = e  => console.log("❌ Error:", e);
+  ws.onclose = e  => console.log("❌ Closed:", e.code);
+
+  ws.onmessage = ({ data }) => {
+    const payload = JSON.parse(data);
+    if (payload.type === "history") {
+      payload.messages.forEach(m => appendMessage(m));
+    } else if (payload.type === "message") {
+      appendMessage(payload.message);
+      markAsRead();
+    } else if (payload.type === "typing") {
+      showTyping(payload.username, payload.is_typing);
+    } else if (payload.type === "online_users") {
+      updateOnline(payload.users);
+    }
+  };
+
+  // ── Send message ──────────────────────────────────────────
+  document.getElementById("chat-form").addEventListener("submit", async e => {
+    e.preventDefault();
+    const content = input.value.trim();
+    const file    = fileInput.files[0];
+
+    if (file) {
+      if (file.size > 10 * 1024 * 1024) { alert('File too large! Max 10MB'); return; }
+      const formData = new FormData();
+      formData.append('file', file);
+      const resp = await fetch(`/upload/${roomSlug}/`, {
+        method: 'POST',
+        headers: { 'X-CSRFToken': '{{ csrf_token }}' },
+        body: formData
+      });
+      const data = await resp.json();
+      if (data.status === 'ok') {
+        ws.send(JSON.stringify({ type: 'file_message', message: data.message }));
+        appendMessage(data.message);
+      }
+      clearFile();
+    }
+
+    if (content && ws.readyState === WebSocket.OPEN) {
+      ws.send(JSON.stringify({ type: "message", content }));
+      input.value = "";
+      sendTyping(false);
+    }
+  });
+
+  // ── Typing ────────────────────────────────────────────────
+  let typingTimeout, isTyping = false;
+  input.addEventListener("input", () => {
+    if (!isTyping) { isTyping = true; sendTyping(true); }
+    clearTimeout(typingTimeout);
+    typingTimeout = setTimeout(() => { isTyping = false; sendTyping(false); }, 2000);
+  });
+
+  function sendTyping(state) {
+    if (ws.readyState === WebSocket.OPEN)
+      ws.send(JSON.stringify({ type: "typing", is_typing: state }));
+  }
+
+  const typingUsers = new Set();
+  function showTyping(username, typing) {
+    typing ? typingUsers.add(username) : typingUsers.delete(username);
+    const names = [...typingUsers];
+    typingEl.innerHTML = names.length
+      ? `<div class="typing-dots"><span></span><span></span><span></span></div>
+         ${names.join(", ")} ${names.length === 1 ? "is" : "are"} typing...`
+      : "";
+  }
+
+  // ── File upload UI ────────────────────────────────────────
+  fileInput.addEventListener('change', () => {
+    const file = fileInput.files[0];
+    if (!file) return;
+    document.getElementById('file-preview-name').textContent = `📎 ${file.name}`;
+    document.getElementById('file-preview-size').textContent = formatSize(file.size);
+    filePreview.style.display = 'flex';
+  });
+
+  function clearFile() {
+    fileInput.value = '';
+    filePreview.style.display = 'none';
+  }
+
+  function formatSize(bytes) {
+    if (bytes < 1024) return bytes + ' B';
+    if (bytes < 1024 * 1024) return (bytes / 1024).toFixed(1) + ' KB';
+    return (bytes / (1024 * 1024)).toFixed(1) + ' MB';
+  }
+
+  // ── Helpers ───────────────────────────────────────────────
+  function getInitials(name) { return name.slice(0, 1).toUpperCase(); }
+  function getAvatarColor(name) {
+    const colors = ['#1a6b3c','#2d5016','#1a4d5c','#4a2d6b','#6b2d2d'];
+    return colors[name.charCodeAt(0) % colors.length];
+  }
+  function renderAvatar(user, avatarUrl) {
+    if (avatarUrl) {
+      return `<img src="${avatarUrl}"
+                   style="width:26px;height:26px;border-radius:50%;
+                          object-fit:cover;flex-shrink:0;" alt="${user}">`;
+    }
+    return `<div class="avatar sm" style="background:${getAvatarColor(user)}">
+              ${getInitials(user)}
+            </div>`;
+  }
+
+  // ── Append message ────────────────────────────────────────
+  function appendMessage({ user, content, timestamp, file_url, file_name, avatar_url }) {
+    const isMine = user === currentUser;
+    const msgKey = `${user}-${timestamp}-${Math.random()}`;
+
+    if (!content && !file_url) return;
+
+    let msgContent = content || '';
+    if (file_url) {
+      const isImage = /\.(jpg|jpeg|png|gif|webp)$/i.test(file_url);
+      msgContent = isImage
+        ? `<a href="${file_url}" target="_blank">
+             <img src="${file_url}" alt="${file_name}"
+                  style="max-width:240px;max-height:200px;
+                         border-radius:10px;display:block;cursor:pointer;">
+           </a>`
+        : `<a href="${file_url}" target="_blank"
+              style="display:flex;align-items:center;gap:8px;
+                     color:var(--green-bright);text-decoration:none;">
+             <span style="font-size:1.3rem;">📎</span>
+             <span style="font-size:0.85rem;text-decoration:underline;">${file_name}</span>
+           </a>`;
+    }
+
+    const avatarHtml = renderAvatar(user, avatar_url);
+    const bgColor    = isMine ? 'var(--green-bubble)' : 'var(--their-bubble)';
+    const border     = isMine ? 'none' : '1px solid var(--border)';
+
+    const div = document.createElement("div");
+    div.className = `msg ${isMine ? "mine" : "theirs"}`;
+    div.innerHTML = `
+      ${!isMine ? `
+        <div class="msg-sender">
+          <a href="/profile/${user}/"
+             style="color:var(--green-mid);text-decoration:none;">
+            ${user}
+          </a>
+        </div>` : ""}
+      <div class="msg-row">
+        ${!isMine ? avatarHtml : ""}
+        <div style="position:relative;">
+          <div class="msg-bubble"
+               onclick="toggleReactionPicker('${msgKey}'); event.stopPropagation();"
+               style="background:${bgColor}; color:#e9f0ec; border:${border};">
+            ${msgContent}
+            <div class="reaction-picker" id="picker-${msgKey}">
+              <span onclick="addReaction('${msgKey}','👍',event)">👍</span>
+              <span onclick="addReaction('${msgKey}','❤️',event)">❤️</span>
+              <span onclick="addReaction('${msgKey}','😂',event)">😂</span>
+              <span onclick="addReaction('${msgKey}','😮',event)">😮</span>
+              <span onclick="addReaction('${msgKey}','🔥',event)">🔥</span>
+            </div>
+          </div>
+          <div class="reactions" id="reactions-${msgKey}"></div>
+        </div>
+        ${isMine ? avatarHtml : ""}
+      </div>
+      <div class="msg-time">${timestamp}</div>
+    `;
+
+    messagesEl.appendChild(div);
+    messagesEl.scrollTop = messagesEl.scrollHeight;
+  }
+
+  // ── Reactions ─────────────────────────────────────────────
+  function toggleReactionPicker(key) {
+    const picker = document.getElementById(`picker-${key}`);
+    picker.classList.toggle("show");
+    document.querySelectorAll('.reaction-picker.show').forEach(p => {
+      if (p.id !== `picker-${key}`) p.classList.remove('show');
+    });
+  }
+
+  function addReaction(key, emoji, e) {
+    e.stopPropagation();
+    document.getElementById(`picker-${key}`).classList.remove('show');
+    if (!reactionsStore[key]) reactionsStore[key] = {};
+    reactionsStore[key][emoji] = (reactionsStore[key][emoji] || 0) + 1;
+    renderReactions(key);
+  }
+
+  function renderReactions(key) {
+    const container = document.getElementById(`reactions-${key}`);
+    if (!container) return;
+    container.innerHTML = Object.entries(reactionsStore[key] || {})
+      .map(([emoji, count]) => `
+        <button class="reaction-btn"
+                onclick="addReaction('${key}','${emoji}',event)">
+          ${emoji} <span>${count}</span>
+        </button>`).join('');
+  }
+
+  document.addEventListener('click', e => {
+    if (!e.target.closest('.reaction-picker') && !e.target.closest('.msg-bubble')) {
+      document.querySelectorAll('.reaction-picker.show')
+        .forEach(p => p.classList.remove('show'));
+    }
+  });
+
+  // ── Online users ──────────────────────────────────────────
+  function updateOnline(users) {
+    onlineCount.textContent  = users.length;
+    headerOnline.textContent = `${users.length} online`;
+    onlineList.innerHTML = users.map(u => `
+      <li class="online-user-item">
+        <div class="avatar sm" style="background:${getAvatarColor(u)}">${getInitials(u)}</div>
+        <a href="/dm/${u}/"
+           style="color:var(--text-secondary);text-decoration:none;
+                  font-size:0.85rem;transition:color 0.2s;"
+           onmouseover="this.style.color='var(--green-bright)'"
+           onmouseout="this.style.color='var(--text-secondary)'">
+          ${u}
+        </a>
+      </li>`).join('');
+  }
+
+  // ── Mark as read ──────────────────────────────────────────
+  function markAsRead() {
+    fetch(`/mark-read/${roomSlug}/`, {
+      method: 'POST',
+      headers: { 'X-CSRFToken': '{{ csrf_token }}' }
+    });
+  }
+
+  // ── Delete confirm ────────────────────────────────────────
+  function confirmDelete(roomName) {
+    return confirm(`⚠️ Delete "${roomName}"?\n\nThis will permanently delete ALL messages. Cannot be undone!`);
+  }
+
+  // ── Refresh sidebar badges ────────────────────────────────
+  setInterval(() => {
+    fetch(window.location.href)
+      .then(r => r.text())
+      .then(html => {
+        const doc = new DOMParser().parseFromString(html, 'text/html');
+        const newAside = doc.querySelector('aside');
+        if (newAside) document.querySelector('aside').innerHTML = newAside.innerHTML;
+      });
+  }, 8000);
+</script>
+{% endblock %}
