@@ -32,6 +32,7 @@ ALLOWED_HOSTS = []
 # Application definition
 
 INSTALLED_APPS = [
+    'daphne',
     'django.contrib.admin',
     'django.contrib.auth',
     'django.contrib.contenttypes',
@@ -160,3 +161,9 @@ if REDIS_URL:
 else:
     CHANNEL_LAYERS = {"default": {
         "BACKEND": "channels.layers.InMemoryChannelLayer"}}
+
+
+# Render handles HTTPS in front of the app
+SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
+SESSION_COOKIE_SECURE = not DEBUG
+CSRF_COOKIE_SECURE = not DEBUG
