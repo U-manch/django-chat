@@ -34,6 +34,7 @@ class Message(models.Model):
         if hasattr(self.user, 'profile') and self.user.profile.avatar:
             avatar_url = self.user.profile.avatar.url
         return {
+            "id": self.id,
             "user": self.user.username,
             "content": self.content,
             "timestamp": self.timestamp.strftime("%H:%M"),

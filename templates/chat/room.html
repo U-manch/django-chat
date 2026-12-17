@@ -46,7 +46,7 @@
         <form method="post"
               action="{% url 'delete_room' current_room.slug %}"
               style="margin-left:auto;"
-              onsubmit="return confirmDelete('{{ current_room.name }}')">
+              onsubmit="return confirmDelete('{{ current_room.name|escapejs }}')">
           {% csrf_token %}
           <button type="submit"
                   style="padding:7px 14px; background:transparent;
@@ -186,7 +186,7 @@
   const typingUsers = new Set();
   function showTyping(username, typing) {
     typing ? typingUsers.add(username) : typingUsers.delete(username);
-    const names = [...typingUsers];
+    const names = [...typingUsers].map(escapeHtml);
     typingEl.innerHTML = names.length
       ? `<div class="typing-dots"><span></span><span></span><span></span></div>
          ${names.join(", ")} ${names.length === 1 ? "is" : "are"} typing...`
@@ -232,6 +232,8 @@
 
   // ── Append message ────────────────────────────────────────
   function appendMessage({ user, content, timestamp, file_url, file_name, avatar_url }) {
+    [user, content, file_url, file_name, avatar_url] =
+      [user, content, file_url, file_name, avatar_url].map(escapeHtml);
     const isMine = user === currentUser;
     const msgKey = `${user}-${timestamp}-${Math.random()}`;
 
@@ -333,7 +335,7 @@
   function updateOnline(users) {
     onlineCount.textContent  = users.length;
     headerOnline.textContent = `${users.length} online`;
-    onlineList.innerHTML = users.map(u => `
+    onlineList.innerHTML = users.map(escapeHtml).map(u => `
       <li class="online-user-item">
         <div class="avatar sm" style="background:${getAvatarColor(u)}">${getInitials(u)}</div>
         <a href="/dm/${u}/"

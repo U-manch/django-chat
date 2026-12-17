@@ -78,7 +78,7 @@
       {% if item.room.created_by == request.user %}
         <form method="post"
               action="{% url 'delete_room' item.room.slug %}"
-              onsubmit="return confirmDelete('{{ item.room.name }}')">
+              onsubmit="return confirmDelete('{{ item.room.name|escapejs }}')">
           {% csrf_token %}
           <button type="submit"
                   style="padding:8px 12px; background:transparent;

@@ -70,10 +70,13 @@ class ChatConsumer(AsyncWebsocketConsumer):
             })
 
         elif msg_type == "file_message":
-            await self.channel_layer.group_send(self.room_group, {
-                "type": "chat_message",
-                "message": data["message"],
-            })
+            # Never relay what the browser sent: load the saved upload instead
+            msg = await self.get_file_message(data.get("message", {}).get("id"))
+            if msg:
+                await self.channel_layer.group_send(self.room_group, {
+                    "type": "chat_message",
+                    "message": msg,
+                })
 
     async def chat_message(self, event):
         await self.send(text_data=json.dumps({
@@ -99,6 +102,15 @@ class ChatConsumer(AsyncWebsocketConsumer):
     def get_history(self, limit=50):
         room = Room.objects.get(slug=self.room_slug)
         return [m.to_dict() for m in room.messages.select_related("user").order_by("-timestamp")[:limit][::-1]]
+
+    @database_sync_to_async
+    def get_file_message(self, message_id):
+        if not isinstance(message_id, int):
+            return None
+        msg = Message.objects.filter(
+            id=message_id, room__slug=self.room_slug, user=self.user
+        ).exclude(file="").exclude(file=None).first()
+        return msg.to_dict() if msg else None
 
     @database_sync_to_async
     def save_message(self, content):

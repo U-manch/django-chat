@@ -444,6 +444,13 @@
       .nav-right { gap: 10px; }
     }
   </style>
+  <script>
+    function escapeHtml(value) {
+      return String(value ?? '').replace(/[&<>"']/g, c => ({
+        '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+      }[c]));
+    }
+  </script>
 </head>
 <body>
 

@@ -113,7 +113,7 @@
         <span style="width:5px;height:5px;background:var(--green-mid);border-radius:50%;animation:dot 1.2s infinite 0.2s;"></span>
         <span style="width:5px;height:5px;background:var(--green-mid);border-radius:50%;animation:dot 1.2s infinite 0.4s;"></span>
       </div>
-      ${username} is typing...` : "";
+      ${escapeHtml(username)} is typing...` : "";
   }
 
   function getAvatarColor(name) {
@@ -122,6 +122,8 @@
   }
 
   function appendMessage({ sender, content, timestamp, file_url, file_name, avatar_url, is_read }) {
+    [sender, content, file_url, file_name, avatar_url] =
+      [sender, content, file_url, file_name, avatar_url].map(escapeHtml);
     const isMine = sender === currentUser;
     const div = document.createElement("div");
     div.className = `msg ${isMine ? "mine" : "theirs"}`;
