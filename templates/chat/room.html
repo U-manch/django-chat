@@ -158,7 +158,6 @@
       const data = await resp.json();
       if (data.status === 'ok') {
         ws.send(JSON.stringify({ type: 'file_message', message: data.message }));
-        appendMessage(data.message);
       }
       clearFile();
     }
